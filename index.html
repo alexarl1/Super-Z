@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ZONA CERO 3D: Supervivencia</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* HUD */
+    #hud {
+      position: fixed; top: 8px; left: 8px; right: 8px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 10px; padding: 8px 10px; backdrop-filter: blur(4px);
+      font-size: 12px; line-height: 1.3;
+    }
+    .bar-wrap { width: 112px; height: 7px; background: #334155; border-radius: 4px; overflow: hidden; margin: 2px 0 5px; }
+    .bar { height: 100%; transition: width 0.15s; }
+    #hpBar { background: #ef4444; }
+    #hungerBar { background: #f59e0b; }
+    #thirstBar { background: #38bdf8; }
+    #armorBar { background: #a78bfa; }
+
+    #weaponInfo { margin-top: 4px; font-weight: 700; color: #fde047; }
+    #floorBadge {
+      display: inline-block; padding: 2px 6px; border-radius: 5px;
+      background: #2563eb; font-weight: 700; font-size: 11px; margin-top: 3px;
+    }
+    #vehicleHud {
+      display: none; margin-top: 5px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.15);
+      color: #86efac; font-weight: 700;
+    }
+    #radarWrap {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 10px; padding: 4px;
+    }
+    #radar { width: 108px; height: 108px; display: block; border-radius: 6px; }
+
+    #toast {
+      position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.82); border: 1px solid rgba(255,255,255,0.22);
+      padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 700;
+      opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 15;
+    }
+
+    /* Controles táctiles */
+    #controls { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+    #joystickBase {
+      position: absolute; left: 20px; bottom: 24px; width: 116px; height: 116px;
+      border-radius: 50%; background: rgba(255,255,255,0.09);
+      border: 2px solid rgba(255,255,255,0.25); pointer-events: auto;
+    }
+    #joystickStick {
+      position: absolute; left: 33px; top: 33px; width: 50px; height: 50px;
+      border-radius: 50%; background: rgba(255,255,255,0.38);
+      border: 2px solid rgba(255,255,255,0.75);
+    }
+    #camPad {
+      position: fixed; top: 0; right: 0; width: 55%; height: 72%;
+      pointer-events: auto; z-index: 8;
+    }
+    #actionBtns {
+      position: absolute; right: 16px; bottom: 20px;
+      display: grid; grid-template-columns: repeat(2, 62px); gap: 10px;
+      pointer-events: auto; z-index: 14;
+    }
+    .btn {
+      width: 62px; height: 62px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3);
+      background: rgba(15, 23, 42, 0.82); color: #fff; font-weight: 800; font-size: 11px;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    }
+    .btn:active { transform: scale(0.92); }
+    .btn-fire { background: rgba(220, 38, 38, 0.86); border-color: #fca5a5; }
+    .btn-use { background: rgba(37, 99, 235, 0.86); border-color: #93c5fd; }
+    .btn-inv { background: rgba(16, 185, 129, 0.86); border-color: #6ee7b7; }
+    .btn-sneak { background: rgba(71, 85, 105, 0.86); }
+    .btn-sneak.active { background: rgba(139, 92, 246, 0.92); border-color: #c4b5fd; }
+
+    /* Inventario */
+    #invModal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+      display: none; align-items: center; justify-content: center; z-index: 30;
+    }
+    #invBox {
+      width: min(92vw, 420px); max-height: 82vh; overflow-y: auto;
+      background: #1e293b; border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 14px; padding: 14px;
+    }
+    #invBox h3 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .inv-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #0f172a; padding: 8px 10px; border-radius: 8px; margin-bottom: 6px; font-size: 13px;
+    }
+    .inv-item button {
+      background: #2563eb; color: #fff; border: none; border-radius: 6px;
+      padding: 5px 10px; font-size: 12px; font-weight: 700;
+    }
+    .close-btn { background: #ef4444; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-weight: 700; }
+
+    /* Inicio / Game Over */
+    #overlay {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.92);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; z-index: 40;
+    }
+    #overlay h1 { font-size: 32px; color: #ef4444; letter-spacing: 2px; margin-bottom: 10px; }
+    #overlay p { max-width: 440px; color: #cbd5e1; font-size: 14px; margin-bottom: 16px; line-height: 1.5; }
+    #startBtn {
+      background: #ef4444; color: #fff; border: none; border-radius: 10px;
+      padding: 12px 30px; font-size: 16px; font-weight: 800; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="camPad"></div>
+
+  <div id="hud">
+    <div class="panel">
+      <div>❤️ Salud</div><div class="bar-wrap"><div id="hpBar" class="bar"></div></div>
+      <div>🍖 Hambre</div><div class="bar-wrap"><div id="hungerBar" class="bar"></div></div>
+      <div>💧 Sed</div><div class="bar-wrap"><div id="thirstBar" class="bar"></div></div>
+      <div>🛡️ Armadura</div><div class="bar-wrap"><div id="armorBar" class="bar"></div></div>
+      <div id="weaponInfo">Puños</div>
+      <div id="floorBadge">Piso 1</div>
+      <div id="vehicleHud"></div>
+    </div>
+    <div id="radarWrap">
+      <canvas id="radar" width="108" height="108"></canvas>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="controls">
+    <div id="joystickBase"><div id="joystickStick"></div></div>
+    <div id="actionBtns">
+      <button class="btn btn-sneak" id="btnSneak">SIGILO</button>
+      <button class="btn btn-inv" id="btnInv">BOLSA</button>
+      <button class="btn btn-use" id="btnUse">USAR /<br>SUBIR</button>
+      <button class="btn btn-fire" id="btnFire">ATACAR</button>
+    </div>
+  </div>
+
+  <div id="invModal">
+    <div id="invBox">
+      <h3>Inventario <button class="close-btn" id="closeInv">X</button></h3>
+      <div id="invList"></div>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <h1>ZONA CERO 3D</h1>
+    <p>
+      Tercera persona desde atrás. Explora casas de 1 y 2 pisos, talleres, tienda,
+      estación de policía y bomberos, escuela, supermercado, restaurante, hospital y gasolinera.
+      Maneja 4 tipos de vehículos, recoge comida, agua, refrescos, armas y ropa.
+    </p>
+    <p style="font-size:12px;color:#94a3b8;">
+      <b>Móvil:</b> Joystick izq. + desliza derecha para cámara · <b>PC:</b> WASD, Arrastra ratón / Clic, E, I, R, Shift
+    </p>
+    <button id="startBtn">JUGAR</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.169.0/build/three.module.js';
+
+    const WORLD = 320; // 1 unidad = 10m aprox (320x320)
+    const WALL_H = 5.2;
+    const FLOOR2_Y = 6.2;
+
+    // Escena y cámara en tercera persona
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x64748b);
+    scene.fog = new THREE.Fog(0x64748b, 45, 155);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 260);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.prepend(renderer.domElement);
+
+    // Iluminación
+    scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+    const sun = new THREE.DirectionalLight(0xfff7ed, 1.15);
+    sun.position.set(120, 180, 90);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    scene.add(sun);
+
+    // Suelo base
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD, WORLD),
+      new THREE.MeshLambertMaterial({ color: 0x3b5e36 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Carreteras
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x272a30 });
+    const roads = [
+      { x: 0, z: 76, w: WORLD, d: 14 },
+      { x: 0, z: 158, w: WORLD, d: 16 },
+      { x: 0, z: 240, w: WORLD, d: 14 },
+      { x: 76, z: 0, w: 14, d: WORLD },
+      { x: 158, z: 0, w: 16, d: WORLD },
+      { x: 240, z: 0, w: 14, d: WORLD },
+    ];
+    roads.forEach(r => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), roadMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(r.x + r.w / 2, 0.04, r.z + r.d / 2);
+      m.receiveShadow = true;
+      scene.add(m);
+    });
+
+    // Edificios
+    const buildings = [
+      { name: 'Casa 1P', type: 'house1', x: 12, z: 14, w: 24, d: 20, color: 0x6b7280, floors: 1 },
+      { name: 'Casa 2P', type: 'house2', x: 44, z: 14, w: 26, d: 22, color: 0x78716c, floors: 2 },
+      { name: 'Taller', type: 'workshop', x: 12, z: 42, w: 30, d: 24, color: 0x52525b, floors: 1 },
+      { name: 'Tienda', type: 'store', x: 48, z: 44, w: 22, d: 22, color: 0x3b82f6, floors: 1 },
+
+      { name: 'Policía', type: 'police', x: 98, z: 14, w: 32, d: 26, color: 0x1e3a8a, floors: 2 },
+      { name: 'Bomberos', type: 'fire', x: 98, z: 46, w: 32, d: 24, color: 0x991b1b, floors: 1 },
+
+      { name: 'Escuela', type: 'school', x: 180, z: 14, w: 46, d: 30, color: 0xb45309, floors: 2 },
+      { name: 'Casa 1P', type: 'house1', x: 258, z: 16, w: 24, d: 20, color: 0x6b7280, floors: 1 },
+      { name: 'Casa 2P', type: 'house2', x: 258, z: 42, w: 26, d: 22, color: 0x78716c, floors: 2 },
+
+      { name: 'Supermercado', type: 'supermarket', x: 12, z: 98, w: 48, d: 34, color: 0x065f46, floors: 1 },
+      { name: 'Restaurante', type: 'restaurant', x: 18, z: 136, w: 28, d: 17, color: 0xc2410c, floors: 1 },
+
+      { name: 'Hospital', type: 'hospital', x: 98, z: 98, w: 46, d: 34, color: 0xe2e8f0, floors: 2 },
+      { name: 'Gasolinera', type: 'gas', x: 182, z: 104, w: 28, d: 17, color: 0xeab308, floors: 1 },
+      { name: 'Taller 2', type: 'workshop', x: 182, z: 126, w: 28, d: 20, color: 0x52525b, floors: 1 },
+
+      { name: 'Casa 2P', type: 'house2', x: 14, z: 184, w: 26, d: 22, color: 0x78716c, floors: 2 },
+      { name: 'Casa 1P', type: 'house1', x: 46, z: 186, w: 24, d: 20, color: 0x6b7280, floors: 1 },
+      { name: 'Casa 2P', type: 'house2', x: 100, z: 184, w: 26, d: 22, color: 0x78716c, floors: 2 },
+      { name: 'Restaurante', type: 'restaurant', x: 182, z: 184, w: 30, d: 20, color: 0xc2410c, floors: 1 },
+      { name: 'Tienda', type: 'store', x: 258, z: 184, w: 24, d: 20, color: 0x3b82f6, floors: 1 },
+      { name: 'Casa 1P', type: 'house1', x: 258, z: 262, w: 24, d: 20, color: 0x6b7280, floors: 1 },
+    ];
+
+    const colliders = [];
+    const stairs = [];
+    const gasPumps = [
+      { x: 186, z: 124 }, { x: 196, z: 124 }, { x: 206, z: 124 }
+    ];
+
+    const wallMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const floor2Mat = new THREE.MeshLambertMaterial({ color: 0x475569, transparent: true, opacity: 0.45 });
+
+    buildings.forEach(b => {
+      // Piso 1
+      const p1 = new THREE.Mesh(
+        new THREE.PlaneGeometry(b.w, b.d),
+        new THREE.MeshLambertMaterial({ color: b.color })
+      );
+      p1.rotation.x = -Math.PI / 2;
+      p1.position.set(b.x + b.w / 2, 0.08, b.z + b.d / 2);
+      scene.add(p1);
+
+      const t = 1.2;
+      const doorW = 6.8;
+      const mx = b.x + b.w / 2;
+
+      const addWall = (x, z, w, d) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, d), wallMat);
+        mesh.position.set(x + w / 2, WALL_H / 2, z + d / 2);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        scene.add(mesh);
+        colliders.push({ x, z, w, d });
+      };
+
+      addWall(b.x, b.z, b.w, t);
+      addWall(b.x, b.z, t, b.d);
+      addWall(b.x + b.w - t, b.z, t, b.d);
+      addWall(b.x, b.z + b.d - t, (b.w - doorW) / 2, t);
+      addWall(mx + doorW / 2, b.z + b.d - t, (b.w - doorW) / 2, t);
+
+      if (b.floors === 2) {
+        const f2 = new THREE.Mesh(new THREE.PlaneGeometry(b.w, b.d), floor2Mat);
+        f2.rotation.x = -Math.PI / 2;
+        f2.position.set(b.x + b.w / 2, FLOOR2_Y, b.z + b.d / 2);
+        scene.add(f2);
+
+        const st = new THREE.Mesh(
+          new THREE.BoxGeometry(4.2, 0.6, 4.2),
+          new THREE.MeshLambertMaterial({ color: 0xf59e0b })
+        );
+        st.position.set(b.x + b.w - 5.5, 0.35, b.z + 4.5);
+        scene.add(st);
+        stairs.push({ x: b.x + b.w - 5.5, z: b.z + 4.5 });
+      }
+    });
+
+    gasPumps.forEach(p => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 3.2, 1.6),
+        new THREE.MeshLambertMaterial({ color: 0xef4444 })
+      );
+      m.position.set(p.x, 1.6, p.z);
+      scene.add(m);
+    });
+
+    // Vehículos 3D
+    const vehicleSpecs = [
+      { name: 'Auto pequeño', w: 3.4, h: 1.7, d: 5.4, speed: 30, color: 0x38bdf8, fuel: 85 },
+      { name: 'Auto familiar', w: 3.8, h: 1.9, d: 6.6, speed: 26, color: 0xf87171, fuel: 70 },
+      { name: 'Furgoneta', w: 4.3, h: 2.7, d: 7.8, speed: 22, color: 0xe5e7eb, fuel: 65 },
+      { name: 'Camioneta', w: 4.2, h: 2.2, d: 7.6, speed: 25, color: 0xfbbf24, fuel: 90 },
+    ];
+
+    const vehicles = [
+      { ...vehicleSpecs[0], x: 83, z: 83, rotY: 0 },
+      { ...vehicleSpecs[1], x: 165, z: 83, rotY: 0 },
+      { ...vehicleSpecs[2], x: 83, z: 165, rotY: Math.PI / 2 },
+      { ...vehicleSpecs[3], x: 246, z: 165, rotY: Math.PI },
+      { ...vehicleSpecs[0], x: 120, z: 246, rotY: 0 },
+      { ...vehicleSpecs[1], x: 205, z: 83, rotY: 0 },
+    ].map(v => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(v.w, v.h, v.d),
+        new THREE.MeshLambertMaterial({ color: v.color })
+      );
+      body.position.y = v.h / 2 + 0.4;
+      body.castShadow = true;
+      g.add(body);
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(v.w * 0.82, v.h * 0.65, v.d * 0.45),
+        new THREE.MeshLambertMaterial({ color: 0x0f172a })
+      );
+      cabin.position.set(0, v.h + 0.35, -0.3);
+      g.add(cabin);
+      g.position.set(v.x, 0, v.z);
+      g.rotation.y = v.rotY;
+      scene.add(g);
+      return { ...v, mesh: g };
+    });
+
+    // Jugador 3D
+    const playerGroup = new THREE.Group();
+    const shirtMat = new THREE.MeshLambertMaterial({ color: 0x2563eb });
+    const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.8, 0.7), shirtMat);
+    bodyMesh.position.y = 1.2;
+    bodyMesh.castShadow = true;
+    playerGroup.add(bodyMesh);
+    const headMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 0.75, 0.75),
+      new THREE.MeshLambertMaterial({ color: 0xfde68a })
+    );
+    headMesh.position.y = 2.5;
+    playerGroup.add(headMesh);
+    scene.add(playerGroup);
+
+    // Loot
+    const itemPool = {
+      food: [
+        { name: 'Manzana', cat: 'food', val: 18, color: 0xef4444 },
+        { name: 'Lata de Frijoles', cat: 'food', val: 32, color: 0xd97706 },
+        { name: 'Hamburguesa', cat: 'food', val: 40, color: 0xb45309 },
+      ],
+      drink: [
+        { name: 'Botella de Agua', cat: 'drink', val: 35, color: 0x38bdf8 },
+        { name: 'Refresco de Cola', cat: 'drink', val: 28, color: 0x7c2d12 },
+        { name: 'Refresco Naranja', cat: 'drink', val: 25, color: 0xf97316 },
+      ],
+      melee: [
+        { name: 'Bate de Béisbol', cat: 'weapon', kind: 'melee', dmg: 32, range: 5.5, cd: 0.45, color: 0xa16207 },
+        { name: 'Hacha', cat: 'weapon', kind: 'melee', dmg: 48, range: 5.8, cd: 0.65, color: 0x9ca3af },
+      ],
+      gun: [
+        { name: 'Pistola 9mm', cat: 'weapon', kind: 'gun', dmg: 34, mag: 12, maxMag: 12, range: 48, cd: 0.28, noise: 42, color: 0x64748b },
+        { name: 'Escopeta', cat: 'weapon', kind: 'gun', dmg: 24, pellets: 5, mag: 6, maxMag: 6, range: 28, cd: 0.72, noise: 52, color: 0x475569 },
+      ],
+      clothes: [
+        { name: 'Chaleco Policial', cat: 'clothes', armor: 45, shirt: 0x1e3a8a, color: 0x2563eb },
+        { name: 'Traje de Bombero', cat: 'clothes', armor: 40, shirt: 0x991b1b, color: 0xdc2626 },
+        { name: 'Chaqueta Cuero', cat: 'clothes', armor: 22, shirt: 0x451a03, color: 0x78350f },
+      ],
+      misc: [
+        { name: 'Botiquín', cat: 'med', val: 45, color: 0x22c55e },
+        { name: 'Munición (+12)', cat: 'ammo', val: 12, color: 0xfacc15 },
+        { name: 'Bidón Gasolina', cat: 'fuel', val: 45, color: 0xef4444 },
+      ]
+    };
+
+    let lootItems = [];
+    function spawnLoot() {
+      lootItems.forEach(l => scene.remove(l.mesh));
+      lootItems = [];
+      buildings.forEach(b => {
+        const count = (b.type === 'supermarket' || b.type === 'hospital' || b.type === 'school') ? 6 : 4;
+        for (let i = 0; i < count; i++) {
+          let pool = [...itemPool.food, ...itemPool.drink];
+          if (b.type === 'police') pool = [...itemPool.gun, ...itemPool.clothes, itemPool.misc[1]];
+          else if (b.type === 'fire') pool = [itemPool.melee[1], itemPool.clothes[1], itemPool.misc[0]];
+          else if (b.type === 'hospital') pool = [itemPool.misc[0], ...itemPool.drink];
+          else if (b.type === 'workshop' || b.type === 'gas') pool = [itemPool.misc[2], ...itemPool.melee];
+          else pool = [...itemPool.food, ...itemPool.drink, ...itemPool.melee, ...itemPool.clothes, itemPool.misc[1]];
+
+          const tpl = pool[Math.floor(Math.random() * pool.length)];
+          const floor = (b.floors === 2 && i % 2 === 1) ? 2 : 1;
+          const x = b.x + 4 + Math.random() * (b.w - 8);
+          const z = b.z + 4 + Math.random() * (b.d - 8);
+          const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.9, 0.9, 0.9),
+            new THREE.MeshLambertMaterial({ color: tpl.color })
+          );
+          mesh.position.set(x, floor === 2 ? FLOOR2_Y + 0.5 : 0.5, z);
+          scene.add(mesh);
+          lootItems.push({ ...tpl, x, z, floor, mesh });
+        }
+      });
+    }
+
+    // Zombies 3D
+    let zombies = [];
+    const zombieMat = new THREE.MeshLambertMaterial({ color: 0x4d7c0f });
+    function spawnZombies() {
+      zombies.forEach(z => scene.remove(z.mesh));
+      zombies = [];
+      for (let i = 0; i < 65; i++) {
+        const x = 14 + Math.random() * (WORLD - 28);
+        const z = 14 + Math.random() * (WORLD - 28);
+        if (Math.hypot(x - 84, z - 94) < 28) continue;
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.8), zombieMat);
+        mesh.position.set(x, 1.1, z);
+        mesh.castShadow = true;
+        scene.add(mesh);
+        zombies.push({
+          x, z, hp: 65, speed: 7.5 + Math.random() * 3,
+          floor: 1, state: 'idle', tx: x, tz: z, rotY: Math.random() * Math.PI * 2,
+          timer: 1 + Math.random() * 3, atkCd: 0, mesh
+        });
+      }
+    }
+
+    // Estado del jugador
+    const player = {
+      x: 84, z: 94, rotY: 0, camYaw: 0, camPitch: 0.32,
+      hp: 100, hunger: 100, thirst: 100, armor: 0,
+      floor: 1, sneaking: false, inVehicle: null,
+      ammoReserve: 18, atkCd: 0, inv: [],
+      weapon: { name: 'Puños', kind: 'melee', dmg: 14, range: 4.2, cd: 0.35 }
+    };
+
+    let running = false;
+    let lastTime = performance.now();
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.style.opacity = '1';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.style.opacity = '0', 1700);
+    }
+
+    function hitsWall(x, z, r = 1.1) {
+      for (const c of colliders) {
+        if (x + r > c.x && x - r < c.x + c.w && z + r > c.z && z - r < c.z + c.d) return true;
+      }
+      return false;
+    }
+
+    function emitNoise(x, z, radius) {
+      zombies.forEach(zmb => {
+        if (zmb.floor === player.floor && Math.hypot(zmb.x - x, zmb.z - z) <= radius) {
+          zmb.state = 'chase'; zmb.tx = x; zmb.tz = z;
+        }
+      });
+    }
+
+    // Controles PC
+    const keys = {};
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'KeyE') interact();
+      if (e.code === 'KeyI') toggleInv();
+      if (e.code === 'KeyR') reload();
+      if (e.code === 'ShiftLeft') toggleSneak();
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    let dragCam = false, lastMX = 0, lastMY = 0;
+    renderer.domElement.addEventListener('mousedown', e => {
+      if (!running) return;
+      if (e.button === 0) attack();
+      dragCam = true; lastMX = e.clientX; lastMY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => dragCam = false);
+    window.addEventListener('mousemove', e => {
+      if (!dragCam || !running) return;
+      player.camYaw -= (e.clientX - lastMX) * 0.006;
+      player.camPitch = Math.max(0.08, Math.min(0.85, player.camPitch + (e.clientY - lastMY) * 0.004));
+      lastMX = e.clientX; lastMY = e.clientY;
+    });
+
+    // Control táctil de cámara (zona derecha)
+    const camPad = document.getElementById('camPad');
+    let camTouchId = null, lastTX = 0, lastTY = 0;
+    camPad.addEventListener('touchstart', e => {
+      const t = e.changedTouches[0];
+      camTouchId = t.identifier; lastTX = t.clientX; lastTY = t.clientY;
+    }, { passive: true });
+    camPad.addEventListener('touchmove', e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === camTouchId) {
+          player.camYaw -= (t.clientX - lastTX) * 0.008;
+          player.camPitch = Math.max(0.08, Math.min(0.85, player.camPitch + (t.clientY - lastTY) * 0.005));
+          lastTX = t.clientX; lastTY = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    // Joystick izquierdo
+    let joy = { x: 0, y: 0 }, joyId = null;
+    const joyBase = document.getElementById('joystickBase');
+    const joyStick = document.getElementById('joystickStick');
+    joyBase.addEventListener('touchstart', e => { const t = e.changedTouches[0]; joyId = t.identifier; moveJoy(t); });
+    joyBase.addEventListener('touchmove', e => {
+      for (const t of e.changedTouches) if (t.identifier === joyId) moveJoy(t);
+      e.preventDefault();
+    }, { passive: false });
+    joyBase.addEventListener('touchend', () => { joyId = null; joy.x = 0; joy.y = 0; joyStick.style.transform = 'translate(0,0)'; });
+    function moveJoy(t) {
+      const r = joyBase.getBoundingClientRect();
+      let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(dx, dy), maxR = 40;
+      if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
+      joy.x = dx / maxR; joy.y = dy / maxR;
+      joyStick.style.transform = `translate(${dx}px,${dy}px)`;
+    }
+
+    document.getElementById('btnFire').addEventListener('click', attack);
+    document.getElementById('btnUse').addEventListener('click', interact);
+    document.getElementById('btnInv').addEventListener('click', toggleInv);
+    document.getElementById('btnSneak').addEventListener('click', toggleSneak);
+    document.getElementById('closeInv').addEventListener('click', toggleInv);
+
+    function toggleSneak() {
+      player.sneaking = !player.sneaking;
+      document.getElementById('btnSneak').classList.toggle('active', player.sneaking);
+      toast(player.sneaking ? 'Sigilo activado' : 'Modo normal');
+    }
+
+    function reload() {
+      const w = player.weapon;
+      if (w.kind !== 'gun') return;
+      const need = w.maxMag - w.mag;
+      const take = Math.min(need, player.ammoReserve);
+      if (take <= 0) return;
+      w.mag += take; player.ammoReserve -= take;
+      toast(`Recargado ${w.mag}/${w.maxMag}`);
+    }
+
+    function attack() {
+      if (!running || player.inVehicle || player.atkCd > 0) return;
+      const w = player.weapon;
+      player.atkCd = w.cd;
+      if (w.kind === 'melee') {
+        emitNoise(player.x, player.z, 14);
+        zombies.forEach(z => {
+          if (z.floor === player.floor && Math.hypot(z.x - player.x, z.z - player.z) <= w.range) z.hp -= w.dmg;
+        });
+      } else {
+        if (w.mag <= 0) { reload(); return; }
+        w.mag--;
+        emitNoise(player.x, player.z, w.noise);
+        const fx = -Math.sin(player.rotY), fz = -Math.cos(player.rotY);
+        zombies.forEach(z => {
+          if (z.floor !== player.floor) return;
+          const dx = z.x - player.x, dz = z.z - player.z;
+          const d = Math.hypot(dx, dz);
+          if (d <= w.range) {
+            const dot = (dx / d) * fx + (dz / d) * fz;
+            if (dot > (w.pellets ? 0.82 : 0.94)) z.hp -= w.dmg * (w.pellets ? 2 : 1);
+          }
+        });
+      }
+    }
+
+    function interact() {
+      if (!running) return;
+      if (player.inVehicle) {
+        const v = player.inVehicle;
+        player.x = v.x + 3.2; player.z = v.z;
+        player.inVehicle = null;
+        playerGroup.visible = true;
+        toast('Saliste del vehículo');
+        return;
+      }
+      for (const s of stairs) {
+        if (Math.hypot(player.x - s.x, player.z - s.z) < 4.5) {
+          player.floor = player.floor === 1 ? 2 : 1;
+          toast(`Piso ${player.floor}`);
+          return;
+        }
+      }
+      for (const p of gasPumps) {
+        if (Math.hypot(player.x - p.x, player.z - p.z) < 6) {
+          const v = vehicles.find(veh => Math.hypot(veh.x - p.x, veh.z - p.z) < 12);
+          if (v) { v.fuel = 100; toast('Vehículo tanqueado'); return; }
+        }
+      }
+      for (let i = lootItems.length - 1; i >= 0; i--) {
+        const it = lootItems[i];
+        if (it.floor === player.floor && Math.hypot(player.x - it.x, player.z - it.z) < 4.2) {
+          if (it.cat === 'ammo') player.ammoReserve += it.val;
+          else if (it.cat === 'weapon') player.weapon = { ...it };
+          else if (it.cat === 'clothes') { player.armor = Math.min(100, it.armor); shirtMat.color.setHex(it.shirt); }
+          else player.inv.push(it);
+          scene.remove(it.mesh);
+          lootItems.splice(i, 1);
+          toast(`Recogiste: ${it.name}`);
+          return;
+        }
+      }
+      for (const v of vehicles) {
+        if (player.floor === 1 && Math.hypot(player.x - v.x, player.z - v.z) < 6) {
+          player.inVehicle = v;
+          playerGroup.visible = false;
+          toast(`Manejando ${v.name}`);
+          return;
+        }
+      }
+    }
+
+    function toggleInv() {
+      const m = document.getElementById('invModal');
+      if (m.style.display === 'flex') { m.style.display = 'none'; return; }
+      const list = document.getElementById('invList');
+      list.innerHTML = player.inv.length ? '' : '<div style="color:#94a3b8;">Vacío</div>';
+      player.inv.forEach((it, i) => {
+        const row = document.createElement('div');
+        row.className = 'inv-item';
+        row.innerHTML = `<span>${it.name}</span>`;
+        const b = document.createElement('button');
+        b.textContent = 'USAR';
+        b.onclick = () => {
+          if (it.cat === 'food') player.hunger = Math.min(100, player.hunger + it.val);
+          if (it.cat === 'drink') player.thirst = Math.min(100, player.thirst + it.val);
+          if (it.cat === 'med') player.hp = Math.min(100, player.hp + it.val);
+          if (it.cat === 'fuel' && player.inVehicle) player.inVehicle.fuel = Math.min(100, player.inVehicle.fuel + it.val);
+          player.inv.splice(i, 1);
+          toggleInv();
+        };
+        row.appendChild(b); list.appendChild(row);
+      });
+      m.style.display = 'flex';
+    }
+
+    function update(dt) {
+      if (!running) return;
+      player.atkCd = Math.max(0, player.atkCd - dt);
+      player.hunger = Math.max(0, player.hunger - dt * 0.45);
+      player.thirst = Math.max(0, player.thirst - dt * 0.6);
+      if (player.hunger === 0 || player.thirst === 0) player.hp -= dt * 2.5;
+
+      let forward = -joy.y, strafe = joy.x;
+      if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
+      if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) strafe -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) strafe += 1;
+
+      const fwdX = -Math.sin(player.camYaw), fwdZ = -Math.cos(player.camYaw);
+      const rgtX = Math.cos(player.camYaw), rgtZ = -Math.sin(player.camYaw);
+      let mx = fwdX * forward + rgtX * strafe;
+      let mz = fwdZ * forward + rgtZ * strafe;
+      const len = Math.hypot(mx, mz);
+      if (len > 1) { mx /= len; mz /= len; }
+
+      if (player.inVehicle) {
+        const v = player.inVehicle;
+        if (len > 0.1 && v.fuel > 0) {
+          v.rotY = Math.atan2(-mx, -mz);
+          const nx = v.x + mx * v.speed * dt;
+          const nz = v.z + mz * v.speed * dt;
+          if (!hitsWall(nx, nz, 2.8)) { v.x = nx; v.z = nz; v.fuel = Math.max(0, v.fuel - dt * 1.4); }
+          emitNoise(v.x, v.z, 28);
+          for (let i = zombies.length - 1; i >= 0; i--) {
+            if (Math.hypot(zombies[i].x - v.x, zombies[i].z - v.z) < 4.2) {
+              scene.remove(zombies[i].mesh); zombies.splice(i, 1);
+            }
+          }
+        }
+        v.mesh.position.set(v.x, 0, v.z); v.mesh.rotation.y = v.rotY;
+        player.x = v.x; player.z = v.z; player.rotY = v.rotY;
+      } else {
+        const spd = player.sneaking ? 9.5 : 17.5;
+        if (len > 0.08) {
+          const nx = player.x + mx * spd * dt, nz = player.z + mz * spd * dt;
+          if (!hitsWall(nx, player.z, 1.1)) player.x = nx;
+          if (!hitsWall(player.x, nz, 1.1)) player.z = nz;
+          player.rotY = Math.atan2(-mx, -mz);
+          if (!player.sneaking) emitNoise(player.x, player.z, 14);
+        }
+        const py = player.floor === 2 ? FLOOR2_Y : 0;
+        playerGroup.position.set(player.x, py, player.z);
+        playerGroup.rotation.y = player.rotY;
+      }
+
+      // Zombies
+      for (let i = zombies.length - 1; i >= 0; i--) {
+        const z = zombies[i];
+        if (z.hp <= 0) { scene.remove(z.mesh); zombies.splice(i, 1); continue; }
+        z.atkCd = Math.max(0, z.atkCd - dt);
+        const d = Math.hypot(z.x - player.x, z.z - player.z);
+        const vision = player.sneaking ? 15 : 24;
+        if (z.floor === player.floor && d < vision) { z.state = 'chase'; z.tx = player.x; z.tz = player.z; }
+        if (z.state === 'chase') {
+          const ang = Math.atan2(z.tx - z.x, z.tz - z.z);
+          const nx = z.x + Math.sin(ang) * z.speed * dt;
+          const nz = z.z + Math.cos(ang) * z.speed * dt;
+          if (!hitsWall(nx, nz, 1.0)) { z.x = nx; z.z = nz; }
+          z.mesh.rotation.y = ang;
+          if (d < 2.2 && z.atkCd <= 0 && !player.inVehicle) {
+            z.atkCd = 1.0;
+            const abs = Math.min(player.armor, 7);
+            player.armor -= abs; player.hp -= (12 - abs);
+          }
+        }
+        z.mesh.position.set(z.x, (z.floor === 2 ? FLOOR2_Y : 0) + 1.1, z.z);
+      }
+
+      // Cámara en tercera persona desde atrás
+      const distCam = player.inVehicle ? 14 : 9.5;
+      const cx = player.x + Math.sin(player.camYaw) * distCam;
+      const cz = player.z + Math.cos(player.camYaw) * distCam;
+      const cy = (player.floor === 2 ? FLOOR2_Y : 0) + 3.2 + player.camPitch * 8;
+      camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.16);
+      camera.lookAt(player.x, (player.floor === 2 ? FLOOR2_Y : 0) + 2.0, player.z);
+
+      // HUD
+      document.getElementById('hpBar').style.width = `${Math.max(0, player.hp)}%`;
+      document.getElementById('hungerBar').style.width = `${Math.max(0, player.hunger)}%`;
+      document.getElementById('thirstBar').style.width = `${Math.max(0, player.thirst)}%`;
+      document.getElementById('armorBar').style.width = `${Math.max(0, player.armor)}%`;
+      document.getElementById('weaponInfo').textContent = player.weapon.kind === 'gun'
+        ? `${player.weapon.name} (${player.weapon.mag}/${player.ammoReserve})` : player.weapon.name;
+      document.getElementById('floorBadge').textContent = `Piso ${player.floor}`;
+      const vh = document.getElementById('vehicleHud');
+      if (player.inVehicle) { vh.style.display = 'block'; vh.textContent = `🚗 ${player.inVehicle.name} · Gas ${Math.round(player.inVehicle.fuel)}%`; }
+      else vh.style.display = 'none';
+
+      // Radar
+      const rc = document.getElementById('radar').getContext('2d');
+      rc.fillStyle = '#0f172a'; rc.fillRect(0, 0, 108, 108);
+      const s = 108 / WORLD;
+      rc.fillStyle = '#475569'; roads.forEach(r => rc.fillRect(r.x * s, r.z * s, r.w * s, r.d * s));
+      rc.fillStyle = '#22c55e'; zombies.forEach(z => rc.fillRect(z.x * s, z.z * s, 2, 2));
+      rc.fillStyle = '#fff'; rc.fillRect(player.x * s - 2, player.z * s - 2, 4, 4);
+
+      if (player.hp <= 0) {
+        running = false;
+        document.getElementById('overlay').style.display = 'flex';
+        document.querySelector('#overlay h1').textContent = 'HAS MUERTO';
+        document.getElementById('startBtn').textContent = 'REINTENTAR';
+      }
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000);
+      lastTime = ts;
+      update(dt);
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    document.getElementById('startBtn').addEventListener('click', () => {
+      player.x = 84; player.z = 94; player.hp = 100; player.hunger = 100;
+      player.thirst = 100; player.armor = 0; player.floor = 1;
+      player.inVehicle = null; playerGroup.visible = true; player.inv = [];
+      spawnLoot(); spawnZombies();
+      document.getElementById('overlay').style.display = 'none';
+      running = true; lastTime = performance.now();
+    });
+
+    spawnLoot(); spawnZombies();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
